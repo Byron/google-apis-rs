@@ -1,0 +1,7 @@
+api:
+  # Null cells in ValueRange and DataFilterValueRange skip a position.
+  # Removing them shifts subsequent values into the wrong cells.
+  preserve_array_nulls_for:
+    - ValueRange
+    - BatchUpdateValuesRequest
+    - BatchUpdateValuesByDataFilterRequest

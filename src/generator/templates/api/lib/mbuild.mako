@@ -699,7 +699,11 @@ else {
         let mut request_value_reader =
             {
                 let mut value = serde_json::value::to_value(&self.${property(REQUEST_VALUE_PROPERTY_NAME)}).expect("serde to work");
+                % if request_value.id in api.get('preserve_array_nulls_for', []):
+                common::remove_json_null_object_fields(&mut value);
+                % else:
                 common::remove_json_null_values(&mut value);
+                % endif
                 let mut dst = std::io::Cursor::new(Vec::with_capacity(128));
                 serde_json::to_writer(&mut dst, &value).unwrap();
                 dst
