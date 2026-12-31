@@ -792,14 +792,32 @@ where
 // TODO(ST): Allow sharing common code between program types
 /// Recursively removes all `null` entries from JSON objects and arrays in place.
 pub fn remove_json_null_values(value: &mut serde_json::value::Value) {
+    remove_json_nulls(value, true);
+}
+
+/// Recursively removes null object fields while preserving all array positions.
+///
+/// Use this for requests where a null array element instructs the API to skip
+/// that position, such as a cell in a Google Sheets value range.
+pub fn remove_json_null_object_fields(value: &mut serde_json::Value) {
+    remove_json_nulls(value, false);
+}
+
+fn remove_json_nulls(value: &mut serde_json::Value, remove_array_nulls: bool) {
     match value {
-        serde_json::value::Value::Object(map) => {
+        serde_json::Value::Object(map) => {
             map.retain(|_, value| !value.is_null());
-            map.values_mut().for_each(remove_json_null_values);
+            for field in map.values_mut() {
+                remove_json_nulls(field, remove_array_nulls);
+            }
         }
-        serde_json::value::Value::Array(arr) => {
-            arr.retain(|value| !value.is_null());
-            arr.iter_mut().for_each(remove_json_null_values);
+        serde_json::Value::Array(arr) => {
+            if remove_array_nulls {
+                arr.retain(|value| !value.is_null());
+            }
+            for item in arr {
+                remove_json_nulls(item, remove_array_nulls);
+            }
         }
         _ => {}
     }
@@ -850,6 +868,41 @@ mod tests {
     use ::serde::{Deserialize, Serialize};
 
     use super::*;
+
+    #[test]
+    fn remove_null_object_fields_preserves_cell_positions() {
+        let rows = serde_json::json!([[null, "B", null, 4, null], [false, "", 0], [null], []]);
+        let mut request = serde_json::json!({
+            "includeValuesInResponse": null,
+            "data": [{
+                "dataFilter": {"a1Range": "A1:E4", "gridRange": null},
+                "majorDimension": null,
+                "values": rows
+            }]
+        });
+
+        remove_json_null_object_fields(&mut request);
+
+        assert_eq!(
+            request,
+            serde_json::json!({"data": [{"dataFilter": {"a1Range": "A1:E4"}, "values": rows}]})
+        );
+    }
+
+    #[test]
+    fn default_null_removal_still_compacts_arrays() {
+        let mut request = serde_json::json!({
+            "items": [null, {"name": null, "values": [null, false, null, 0, ""]}],
+            "pageToken": null
+        });
+
+        remove_json_null_values(&mut request);
+
+        assert_eq!(
+            request,
+            serde_json::json!({"items": [{"values": [false, 0, ""]}]})
+        );
+    }
 
     #[test]
     fn serde() {
